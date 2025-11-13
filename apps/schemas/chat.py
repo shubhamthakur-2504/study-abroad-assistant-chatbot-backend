@@ -9,7 +9,8 @@ class ChatMessage(BaseModel):
 
 
 class ChatCreate(BaseModel):
-    messages: List[ChatMessage]
+    messages: str
+    docId: Optional[int] = None
 
 
 class ChatOut(BaseModel):
