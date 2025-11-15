@@ -2,9 +2,11 @@ from typing import List
 import fitz  # PyMuPDF
 from ..core.config import settings
 from ..services.embeddings import get_embeddings_client
-from langchain_qdrant import Qdrant
+from langchain_qdrant import QdrantVectorStore
 from qdrant_client import QdrantClient
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+from qdrant_client.models import VectorParams, Distance
+import os
 
 
 # Splitting config
@@ -27,6 +29,7 @@ def ingest_pdf_background(pdf_path: str, meta: dict):
     3. Embeds and uploads to Qdrant
     """
     embeddings = get_embeddings_client()
+    VECTOR_SIZE = embeddings.embed_query("test").__len__()
     docs = []
 
     # Initialize LangChain text splitter
@@ -58,12 +61,25 @@ def ingest_pdf_background(pdf_path: str, meta: dict):
 
     client = QdrantClient(url=settings.QDRANT_URL, api_key=settings.QDRANT_API_KEY)
     # Create or append to vector DB collection
-    vector_store = Qdrant.from_texts(
-        texts=texts,
+
+    if not client.collection_exists("study_docs"):
+        client.create_collection(
+            collection_name="study_docs",
+            vectors_config=VectorParams(
+                size=VECTOR_SIZE,   
+                distance=Distance.COSINE,
+            ),
+        )
+
+    # Initialize vector store
+    vector_store = QdrantVectorStore(
         embedding=embeddings,
-        metadatas=metadatas,
         collection_name="study_docs",
         client=client
     )
 
+    vector_store.add_texts(texts=texts, metadatas=metadatas)
+
+    # delete the file after ingestion
+    os.remove(pdf_path)
     return True
