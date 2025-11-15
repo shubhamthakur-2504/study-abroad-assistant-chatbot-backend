@@ -14,10 +14,12 @@ router = APIRouter(prefix="/api/chat", tags=["chat"])
 @router.post("/query")
 def start_chat(payload: ChatCreate, db: Session = Depends(get_db), current_user = Depends(get_current_user)):
     # call RAG pipeline
-    result = answer_query(payload.messages, payload.docId)
+    print("Received question:", payload.question)
+    print("Document ID:", payload.docId)
+    result = answer_query(question=payload.question, doc_id=payload.docId, history="")
 
     # persist chat
-    chat = Chat(user_id=current_user.id, messages=json.dumps([{"role": "user", "content": payload.messages}, {"role": "assistant", "content": result.get("answer")}]), token_usage=result.get("token_usage"), title=result.get("title"))
+    chat = Chat(user_id=current_user.id, messages=json.dumps([{"role": "user", "content": payload.question}, {"role": "assistant", "content": result.get("answer")}]), token_usage=result.get("token_usage"), title=result.get("title"))
     db.add(chat)
     db.commit()
     db.refresh(chat)
@@ -34,10 +36,10 @@ def continue_chat(chat_id: int, payload: ChatCreate, db: Session = Depends(get_d
     history = json.loads(chat.messages)
     history_text = "\n".join(f"{m['role']}: {m['content']}" for m in history)
 
-    result = answer_query(payload.messages, payload.docId, history=history_text)
+    result = answer_query(question=payload.question, doc_id=payload.docId, history=history_text)
 
     # Add messages
-    history.append({"role": "user", "content": payload.message})
+    history.append({"role": "user", "content": payload.question})
     history.append({"role": "assistant", "content": result["answer"]})
 
     chat.messages = json.dumps(history)
@@ -56,6 +58,8 @@ def get_chat_history(db: Session = Depends(get_db), current_user = Depends(get_c
         history.append({
             "chat_id": chat.id,
             "title": chat.title,
-            "messages": messages
+            "messages": messages,
+            "user_id": chat.user_id,
+            "created_at": chat.created_at,
         })
     return history
