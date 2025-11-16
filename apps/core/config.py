@@ -1,4 +1,5 @@
-from pydantic import BaseSettings, Field
+from pydantic import Field
+from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
@@ -9,6 +10,8 @@ class Settings(BaseSettings):
     # Database
     DATABASE_URL: str = Field(..., env="DATABASE_URL")
 
+    # client frontend
+    CLIENT_FRONTEND_URL: str = Field(..., env="CLIENT_FRONTEND_URL")
 
     # JWT / Security
     ACCESS_SECRET_KEY: str = Field(..., env="ACCESS_SECRET_KEY")
@@ -16,7 +19,6 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     REFRESH_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 15
-    TIME_ZONE: str = "UTC"
 
 
     # Gemini 
@@ -30,7 +32,7 @@ class Settings(BaseSettings):
 
 
     # LangSmith
-    LANGCHAIN_TRACING_V2: bool = True
+    ENABLE_LANGCHAIN_TRACING: bool = True
     LANGCHAIN_ENDPOINT: str | None = None
     LANGCHAIN_API_KEY: str = Field(..., env="LANGCHAIN_API_KEY")
     LANGCHAIN_PROJECT: str = Field("study-abroad-assistant", env="LANGCHAIN_PROJECT")
