@@ -5,13 +5,14 @@ from qdrant_client import QdrantClient
 from qdrant_client.http.models import Filter, FieldCondition, MatchValue
 from .embeddings import get_embeddings_client
 from langchain_core.prompts import PromptTemplate
-# from langchain_classic.chains.retrieval_qa.base import RetrievalQA
-from ..core.config import settings
-import os
 from langchain_classic.chains.conversational_retrieval.base import ConversationalRetrievalChain
 from langchain_classic.chains.llm import LLMChain
 from langchain_classic.chains.combine_documents.stuff import StuffDocumentsChain
 from langchain_classic.prompts import PromptTemplate
+from ..core.config import settings
+import os
+import json
+
 # Optional: enable LangSmith tracing
 if settings.ENABLE_LANGCHAIN_TRACING:
     os.environ["LANGCHAIN_TRACING_V2"] = "true"
@@ -39,7 +40,7 @@ def get_retriever(collection_name: str = "study_docs", k: int = 12, doc_id: int 
         doc_filter = Filter(
             must=[
                 FieldCondition(
-                    key="doc_id",  
+                    key="metadata.doc_id",  
                     match=MatchValue(value=doc_id)
                 )
             ]
@@ -49,8 +50,7 @@ def get_retriever(collection_name: str = "study_docs", k: int = 12, doc_id: int 
     
     return retriever
 
-# 1. Your prompt for the *final* answer (what you already have)
-# This prompt expects the history, context, and the new question
+
 QA_PROMPT_TMPL = """
 You are a helpful assistant. Use the following information to answer the question.
 
@@ -63,7 +63,12 @@ Relevant document excerpts:
 Question:
 {question}
 
-Respond concisely and include a "Sources" section...
+Generate an answer based *only* on the above Context and Previous conversation.
+DO NOT generate an answer from your own knowledge.
+If the answer is not found in the context, respond with "I didn't find the answer in provided pdf".
+Respond concisely.
+
+Answer:
 """
 
 QA_PROMPT = PromptTemplate(
@@ -71,6 +76,30 @@ QA_PROMPT = PromptTemplate(
     input_variables=["chat_history", "context", "question"]
 )
 
+QA_PROMPT_TMPL_TITLE = """
+You are a helpful assistant. Use the following information to answer the question.
+
+Previous conversation:
+{chat_history}
+
+Relevant document excerpts:
+{context}
+
+Question:
+{question}
+
+First, generate a concise title for this conversation, prefixed with "Title:".
+Then, on a new line, generate an answer based *only* on the context, prefixed with "Answer:".
+If the answer is not found, respond with "I didn't find the answer in provided pdf".
+
+Example:
+Title: Degrees in Canada
+Answer: Universities in Canada offer academic degrees, including Bachelor's Degrees...
+"""
+QA_PROMPT_TITLE = PromptTemplate(
+    template=QA_PROMPT_TMPL_TITLE,
+    input_variables=["chat_history", "context", "question"]
+)
 # 2. A *new* prompt to condense the history and question
 # This runs *before* retrieval
 CONDENSE_QUESTION_PROMPT_TMPL = """
@@ -85,16 +114,14 @@ Standalone question:"""
 CONDENSE_QUESTION_PROMPT = PromptTemplate.from_template(CONDENSE_QUESTION_PROMPT_TMPL)
 
 # 3. Your answer_query function (HEAVILY MODIFIED)
-def answer_query(question: str, doc_id: int | None = None, history: str = "none") -> Dict[str, Any]:
-    print("Answering query:", question)
-    print("Using doc_id:", doc_id)
-    print("With history:", history)
+def answer_query(question: str, doc_id: int | None = None, history: str = "none", first_run: bool = True) -> Dict[str, Any]:
     
     retriever = get_retriever(doc_id=doc_id)
     
     # This chain will combine the retrieved documents
+    correct_prompt = QA_PROMPT_TITLE if first_run else QA_PROMPT
     doc_chain = StuffDocumentsChain(
-        llm_chain=LLMChain(llm=llm, prompt=QA_PROMPT),
+        llm_chain=LLMChain(llm=llm, prompt=correct_prompt),
         document_variable_name="context" # This tells it to put docs in {context}
     )
 
@@ -108,13 +135,9 @@ def answer_query(question: str, doc_id: int | None = None, history: str = "none"
         return_source_documents=True,
     )
 
-    # The input format is different!
-    # It expects "question" and "chat_history"
-    # "history" must be a list of (human, ai) tuples, but a string can work
     chat_history_list = []
     if history and history != "none":
-        # A simple (but brittle) way to convert your string
-        # A better way is to pass a proper list of tuples
+        
         chat_history_list = [("Previous conversation", history)]
 
     result = qa_chain.invoke({
@@ -122,8 +145,30 @@ def answer_query(question: str, doc_id: int | None = None, history: str = "none"
         "chat_history": chat_history_list,
     })
 
-    # The output key is "answer", not "result"
-    answer = result.get("answer", "")
+    llm_output = result.get("answer", "")
+    answer = "I didn't find the answer in provided pdf" # Default
+    title = None
+
+    if first_run:
+       
+        try:
+            # Find the "Title:" part
+            title_part = llm_output.split("Answer:")[0]
+            if "Title:" in title_part:
+                title = title_part.split("Title:")[1].strip()
+            
+            # Find the "Answer:" part
+            if "Answer:" in llm_output:
+                answer = llm_output.split("Answer:")[1].strip()
+            else:
+                answer = llm_output # Fallback if formatting fails
+        except Exception:
+            # If splitting fails, just use the whole output as the answer
+            answer = llm_output
+    else:
+        # This was not the first run, so the entire output is the answer
+        answer = llm_output
+
     sources = []
     if result.get("source_documents"):
         sources = [
@@ -134,7 +179,13 @@ def answer_query(question: str, doc_id: int | None = None, history: str = "none"
             for d in result["source_documents"]
         ]
 
-    return {
+    return_data = {
         "answer": answer,
         "sources": sources
     }
+    
+    # Add title only if it was generated
+    if title:
+        return_data["title"] = title
+
+    return return_data
