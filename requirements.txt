@@ -18,3 +18,4 @@ langchain-qdrant
 qdrant-client
 langchain_text_splitters
 langchain_google_genai
+langchain_classic
