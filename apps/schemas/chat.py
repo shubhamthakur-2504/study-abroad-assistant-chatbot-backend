@@ -1,6 +1,6 @@
 from pydantic import BaseModel
 from typing import List, Optional, Any
-
+from .document import DocumentOut
 
 class ChatMessage(BaseModel):
     role: str
@@ -9,7 +9,7 @@ class ChatMessage(BaseModel):
 
 
 class ChatCreate(BaseModel):
-    messages: str
+    question: str
     docId: Optional[int] = None
 
 
@@ -20,5 +20,6 @@ class ChatOut(BaseModel):
     created_at: str
     title: Optional[str] = None
     token_usage: Optional[int] = None
-    class Config:
-        orm_mode = True
+    doc_id: Optional[int] = None
+    document: Optional[DocumentOut] = None
+    model_config = {"from_attributes": True}

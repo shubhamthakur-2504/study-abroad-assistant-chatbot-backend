@@ -13,6 +13,4 @@ class DocumentOut(BaseModel):
     filename: str
     country: Optional[str]
 
-
-    class Config:
-        orm_mode = True
+    model_config = {"from_attributes": True}
